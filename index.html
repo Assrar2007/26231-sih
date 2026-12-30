@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f6f3">
+    <meta name="description" content="A local prototype for documenting presumptive field drug-test results.">
+    <title>Fieldnote | Field Test Companion</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#overview" aria-label="Fieldnote home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 5h11l5 5v17H8z"/><path d="M18 5v6h6M12 16h8M12 20h8M12 24h5"/></svg></span>
+          <span><strong>fieldnote</strong><small>FIELD TEST COMPANION</small></span>
+        </a>
+        <div class="nav-label">WORKSPACE</div>
+        <nav class="nav-list">
+          <a href="#overview" data-route="overview" class="nav-link active"><span class="nav-icon">◫</span>Overview</a>
+          <a href="#new-test" data-route="new-test" class="nav-link"><span class="nav-icon">＋</span>New test</a>
+          <a href="#test-log" data-route="test-log" class="nav-link"><span class="nav-icon">▤</span>Test log</a>
+        </nav>
+        <div class="nav-label nav-label-lower">CONFIGURATION</div>
+        <nav class="nav-list">
+          <a href="#profiles" data-route="profiles" class="nav-link"><span class="nav-icon">⚙</span>Kit profiles</a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="prototype-note"><span class="prototype-dot"></span><div><strong>Prototype workspace</strong><small>Local demo data only</small></div></div>
+          <div class="sidebar-version">NCB FIELD COMPANION <span>·</span> CONCEPT 0.1</div>
+        </div>
+      </aside>
+
+      <a class="skip-link" href="#main-content">Skip to main content</a>
+      <main class="main-area" id="main-content">
+        <header class="topbar">
+          <div class="mobile-brand"><span class="brand-mark mini" aria-hidden="true">F</span><strong>fieldnote</strong></div>
+          <div class="breadcrumb"><span>FIELD OPERATIONS</span><span class="breadcrumb-slash">/</span><strong id="page-title">Overview</strong></div>
+          <div class="topbar-right"><span class="local-pill"><span class="status-dot"></span>ON THIS DEVICE</span><button class="avatar-button" type="button" aria-label="Demo workspace details">D</button></div>
+        </header>
+        <div id="app" class="page-content" tabindex="-1" aria-live="polite"></div>
+        <footer class="safety-footer"><span class="safety-icon">i</span><span>Presumptive field result only. Not laboratory identification or legal proof. Confirmatory laboratory testing is required.</span></footer>
+      </main>
+    </div>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <dialog id="confirm-dialog" class="confirm-dialog">
+      <form method="dialog" class="dialog-card" id="confirm-form">
+        <div class="dialog-symbol">!</div><h2 id="confirm-title">Confirm action</h2><p id="confirm-message"></p>
+        <div class="dialog-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" id="confirm-submit" value="confirm">Confirm</button></div>
+      </form>
+    </dialog>
+  </body>
+</html>

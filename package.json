@@ -1,0 +1,11 @@
+{
+  "name": "field-test-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check src/main.js && node --check src/ui.js && node --check src/core/classifier.js && node --check src/core/image.js && node --check src/core/profiles.js && node --check src/core/records.js && node --check src/core/search.js && node --check src/core/store.js && node --check test/core.test.js"
+  }
+}
