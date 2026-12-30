@@ -1,3 +1,5 @@
+import { recordFault } from "./records.js";
+
 const DATABASE_NAME = "fieldnote-local-records";
 const DATABASE_VERSION = 1;
 
@@ -42,10 +44,28 @@ export async function listRecords() {
   const transaction = database.transaction("records", "readonly");
   const records = await requestResult(transaction.objectStore("records").getAll());
   await transactionDone(transaction);
-  if (!Array.isArray(records) || records.some(record => !record || typeof record.id !== "string")) {
-    throw new Error("A malformed local record was found. It was not silently discarded; inspect the local database before relying on this history.");
+  return records.sort((a, b) => Number(a?.sequence) - Number(b?.sequence));
+}
+
+/** Separates damaged entries so one bad row is reported instead of hiding the whole log. */
+export async function readWorkspace() {
+  const records = [];
+  const malformed = [];
+  for (const [index, entry] of (await listRecords()).entries()) {
+    const reason = recordFault(entry);
+    if (reason) malformed.push({ key: String(entry?.id ?? `entry ${index + 1}`), reason });
+    else records.push(entry);
   }
-  return records.sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  return { records, malformed };
+}
+
+export async function clearRecords() {
+  const database = await openDatabase();
+  const transaction = database.transaction(["records", "images"], "readwrite");
+  const completion = transactionDone(transaction);
+  transaction.objectStore("records").clear();
+  transaction.objectStore("images").clear();
+  await completion;
 }
 
 export async function getRecord(id) {

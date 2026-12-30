@@ -1,8 +1,36 @@
-import { classifyImageAnalysis } from "./classifier.js";
+import { classifyImageAnalysis, qualityFailure } from "./classifier.js";
 import { DEMO_PROFILE } from "./profiles.js";
 
 export const SUPPORTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MIN_IMAGE_SIDE = 240;
+export const ANALYSIS_MAX_SIDE = 1200;
+
+/** Heuristic limits chosen for this prototype. They are not validated imaging criteria. */
+export const QUALITY_LIMITS = Object.freeze({
+  minBrightness: 38, maxGlareFraction: .12, minBlurVariance: 24, minReferenceChannel: 28
+});
+
+/** Messages are stored in records, so existing wording must stay stable. */
+export const QUALITY_ISSUES = Object.freeze([
+  { code: "low-light", label: "Low light", message: "Low light detected. Retake with even, brighter illumination." },
+  { code: "glare", label: "Strong glare", message: "Strong glare detected. Avoid direct reflections on the reference card or reaction." },
+  { code: "blur", label: "Possible blur", message: "Possible blur detected. Hold steady and retake in focus." },
+  { code: "dark-reference", label: "Reference patch too dark", message: "Reference patch is too dark for colour calibration." },
+  { code: "small-reference", label: "Reference selection too small", message: "Reference patch selection is too small." },
+  { code: "small-reaction", label: "Reaction selection too small", message: "Reaction region selection is too small." }
+]);
+const issueMessage = code => QUALITY_ISSUES.find(issue => issue.code === code).message;
+
+export function imageFileError(file) {
+  if (!file) return "No image was selected.";
+  if (!SUPPORTED_IMAGE_TYPES.has(file.type)) {
+    return "Unsupported image type. Choose a JPEG, PNG or WebP image. Phone photos saved as HEIC need converting to JPEG first.";
+  }
+  if (file.size <= 0) return "The selected image is empty.";
+  if (file.size > MAX_IMAGE_BYTES) return "Image exceeds the 20 MB prototype limit.";
+  return null;
+}
 
 function meanRegion(imageData, region) {
   const { data, width, height } = imageData;
@@ -59,8 +87,37 @@ function imageQuality(imageData) {
   };
 }
 
-export async function inspectImage({ file, regions, profile = DEMO_PROFILE, thresholds }) {
+/** Measures pixels, runs the quality checks, and classifies only when every check passes. */
+export function measureImage(imageData, regions, profile = DEMO_PROFILE, thresholds = profile.thresholds) {
   const issues = [];
+  const quality = imageQuality(imageData);
+  const referenceRgb = meanRegion(imageData, regions.reference);
+  const reactionRgb = meanRegion(imageData, regions.reaction);
+  if (!referenceRgb) issues.push(issueMessage("small-reference"));
+  if (!reactionRgb) issues.push(issueMessage("small-reaction"));
+  if (quality.brightness < QUALITY_LIMITS.minBrightness) issues.push(issueMessage("low-light"));
+  if (quality.glareFraction > QUALITY_LIMITS.maxGlareFraction) issues.push(issueMessage("glare"));
+  if (quality.blurVariance < QUALITY_LIMITS.minBlurVariance) issues.push(issueMessage("blur"));
+  const calibrationValid = Boolean(referenceRgb?.every(channel => channel >= QUALITY_LIMITS.minReferenceChannel));
+  if (referenceRgb && !calibrationValid) issues.push(issueMessage("dark-reference"));
+  const oneDecimal = rgb => rgb?.map(value => Number(value.toFixed(1))) || null;
+  return {
+    quality: {
+      supported: true,
+      brightness: Number(quality.brightness.toFixed(1)),
+      glareFraction: Number(quality.glareFraction.toFixed(3)),
+      blurVariance: Number(quality.blurVariance.toFixed(1))
+    },
+    regions: { referenceRgb: oneDecimal(referenceRgb), reactionRgb: oneDecimal(reactionRgb) },
+    issues,
+    calibrationStatus: calibrationValid ? "calibrated" : "failed",
+    result: issues.length
+      ? qualityFailure(issues, calibrationValid)
+      : classifyImageAnalysis({ imageValid: true, calibrationValid, referenceRgb, reactionRgb, profile, thresholds })
+  };
+}
+
+export async function inspectImage({ file, regions, profile = DEMO_PROFILE, thresholds }) {
   if (!file || !SUPPORTED_IMAGE_TYPES.has(file.type)) {
     return {
       quality: { supported: false },
@@ -93,49 +150,22 @@ export async function inspectImage({ file, regions, profile = DEMO_PROFILE, thre
     };
   }
   try {
-    if (bitmap.width < 240 || bitmap.height < 240) {
+    if (bitmap.width < MIN_IMAGE_SIDE || bitmap.height < MIN_IMAGE_SIDE) {
       return {
         quality: { supported: true, width: bitmap.width, height: bitmap.height },
         issues: ["Image is too small for this workflow (minimum 240 × 240 pixels)."],
         result: classifyImageAnalysis({ imageValid: false })
       };
     }
-    const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, ANALYSIS_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("Canvas pixel access is unavailable.");
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const quality = imageQuality(imageData);
-    const referenceRgb = meanRegion(imageData, regions.reference);
-    const reactionRgb = meanRegion(imageData, regions.reaction);
-    if (!referenceRgb) issues.push("Reference patch selection is too small.");
-    if (!reactionRgb) issues.push("Reaction region selection is too small.");
-    if (quality.brightness < 38) issues.push("Low light detected. Retake with even, brighter illumination.");
-    if (quality.glareFraction > .12) issues.push("Strong glare detected. Avoid direct reflections on the reference card or reaction.");
-    if (quality.blurVariance < 24) issues.push("Possible blur detected. Hold steady and retake in focus.");
-    const calibrationValid = Boolean(referenceRgb && referenceRgb.every(channel => channel >= 28));
-    if (!calibrationValid) issues.push("Reference patch is too dark for colour calibration.");
-    const valid = issues.length === 0;
-    const result = valid
-      ? classifyImageAnalysis({ imageValid: true, calibrationValid, referenceRgb, reactionRgb, profile, thresholds })
-      : classifyImageAnalysis({ imageValid: false });
-    return {
-      quality: {
-        supported: true,
-        width: bitmap.width,
-        height: bitmap.height,
-        brightness: Number(quality.brightness.toFixed(1)),
-        glareFraction: Number(quality.glareFraction.toFixed(3)),
-        blurVariance: Number(quality.blurVariance.toFixed(1))
-      },
-      regions: { referenceRgb: referenceRgb?.map(value => Number(value.toFixed(1)),), reactionRgb: reactionRgb?.map(value => Number(value.toFixed(1))) },
-      issues,
-      calibrationStatus: calibrationValid ? "calibrated" : "failed",
-      result
-    };
+    const measured = measureImage(context.getImageData(0, 0, canvas.width, canvas.height), regions, profile, thresholds);
+    return { ...measured, quality: { ...measured.quality, width: bitmap.width, height: bitmap.height } };
   } finally {
     bitmap.close();
   }
